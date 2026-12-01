@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 
 // Gyorsan szerkeszthető adatok
 const COMPANY_NAME = "Sárvári Káldor E.V.";
@@ -141,98 +141,69 @@ function Lightbox({
   onClose: () => void;
   setIndex: (i: number) => void;
 }) {
-  const safeIndex = (i: number) => (i + items.length) % items.length;
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const closeHandler = useRef(onClose);
+  closeHandler.current = onClose;
+  const safeIndex = (i: number) => ((i % items.length) + items.length) % items.length;
   const goPrev = () => setIndex(safeIndex(index - 1));
   const goNext = () => setIndex(safeIndex(index + 1));
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-      if (e.key === "ArrowRight") goNext();
-      if (e.key === "ArrowLeft") goPrev();
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    const previousFocus = document.activeElement as HTMLElement | null;
+    const previousOverflow = document.body.style.overflow;
+    const previousRootOverflow = document.documentElement.style.overflow;
+    dialog.showModal();
+    document.body.style.overflow = "hidden";
+    document.documentElement.style.overflow = "hidden";
+    closeRef.current?.focus({ preventScroll: true });
+    return () => {
+      if (dialog.open) dialog.close();
+      document.body.style.overflow = previousOverflow;
+      document.documentElement.style.overflow = previousRootOverflow;
+      if (previousFocus?.isConnected) previousFocus.focus({ preventScroll: true });
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [index, items.length]);
+  }, []);
 
   if (!items.length) return null;
-
   const current = items[safeIndex(index)];
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      className="fixed inset-0 z-[60] bg-black/70 flex items-center justify-center p-4"
-      onClick={onClose}
+    <dialog
+      ref={dialogRef}
+      className="mw-lightbox"
+      aria-label="Képnézegető"
+      onCancel={(event) => {
+        event.preventDefault();
+        closeHandler.current();
+      }}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+      onKeyDown={(event) => {
+        if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+          event.preventDefault();
+          if (items.length > 1) {
+            if (event.key === "ArrowLeft") goPrev();
+            else goNext();
+          }
+        }
+      }}
     >
-      {/* Bal/Jobb kattintható zónák */}
-      <div
-        className="absolute left-0 top-0 h-full w-1/3 cursor-pointer"
-        onClick={(e) => {
-          e.stopPropagation();
-          goPrev();
-        }}
-        aria-label="Előző"
-        title="Előző"
-      />
-      <div
-        className="absolute right-0 top-0 h-full w-1/3 cursor-pointer"
-        onClick={(e) => {
-          e.stopPropagation();
-          goNext();
-        }}
-        aria-label="Következő"
-        title="Következő"
-      />
-
-      {/* Kép */}
-      <img
-        src={current.src}
-        alt={current.alt || "Kép"}
-        className="max-w-[90vw] max-h-[90vh] object-contain rounded-xl shadow-2xl select-none"
-        onClick={(e) => e.stopPropagation()}
-        draggable={false}
-      />
-
-      {/* Bal/jobb nyilak – a Close gombbal azonos stílus (kerek, minimal) */}
-      <button
-        type="button"
-        onClick={(e) => {
-          e.stopPropagation();
-          goPrev();
-        }}
-        className="btn-circle absolute left-4 top-1/2 -translate-y-1/2"
-        aria-label="Előző"
-        title="Előző"
-      >
-        ‹
+      <img src={current.src} alt={current.alt || "Kép"} className="mw-lightbox-image" draggable={false} />
+      {items.length > 1 && (
+        <>
+          <button type="button" className="mw-lightbox-control mw-lightbox-prev" onClick={goPrev} aria-label="Előző kép">‹</button>
+          <button type="button" className="mw-lightbox-control mw-lightbox-next" onClick={goNext} aria-label="Következő kép">›</button>
+        </>
+      )}
+      <span className="mw-lightbox-count" aria-live="polite">{safeIndex(index) + 1} / {items.length}</span>
+      <button ref={closeRef} type="button" className="mw-lightbox-control mw-lightbox-close" onClick={onClose} aria-label="Bezárás" title="Bezárás">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>
       </button>
-      <button
-        type="button"
-        onClick={(e) => {
-          e.stopPropagation();
-          goNext();
-        }}
-        className="btn-circle absolute right-4 top-1/2 -translate-y-1/2"
-        aria-label="Következő"
-        title="Következő"
-      >
-        ›
-      </button>
-
-      {/* Bezárás – kérés szerint .btn-close markup */}
-      <button
-        type="button"
-        className="btn-close absolute top-4 right-4"
-        aria-label="Close"
-        onClick={(e) => {
-          e.stopPropagation();
-          onClose();
-        }}
-        title="Bezárás"
-      />
-    </div>
+    </dialog>
   );
 }
 
@@ -250,43 +221,43 @@ export default function MrWhiteSite() {
   }, []);
 
   useEffect(() => {
-    const mql = window.matchMedia("(min-width: 768px)");
-    const apply = () => {
-      const lock = route === "#home" && mql.matches;
-      document.documentElement.style.overflow = lock ? "hidden" : "auto";
-      document.body.style.overflow = lock ? "hidden" : "auto";
-    };
-    apply();
-    mql.addEventListener("change", apply);
-    return () => mql.removeEventListener("change", apply);
+    window.scrollTo(0, 0);
   }, [route]);
 
   useEffect(() => {
-    const link = document.createElement("link");
-    link.rel = "stylesheet";
-    link.href = "https://fonts.googleapis.com/css2?family=Aboreto&display=swap";
-    document.head.appendChild(link);
-
     const style = document.createElement("style");
     style.textContent = `
-  body{font-family: Arial, Helvetica, sans-serif;}
-  h1,h2,h3,.heading{font-family:'Aboreto', serif;}
+  :root{--mw-header-height:120px;--mw-heading:'Manrope',Arial,Helvetica,sans-serif;}
+  body{font-family:Arial,Helvetica,sans-serif;}
+  h1,h2,h3,.heading{font-family:var(--mw-heading);letter-spacing:-.025em;}
+  .mw-hero-title{font-size:clamp(2rem,4.7vw,3.75rem);font-weight:650;line-height:1.13;letter-spacing:-.045em;text-wrap:balance;}
+  .mw-header{background-color:#E1DED2;background-repeat:no-repeat;background-position:right center;background-size:auto 100%;}
+  .mw-nav-row{height:var(--mw-header-height);display:flex;align-items:center;justify-content:space-between;gap:12px;}
+  .mw-nav-logo{height:clamp(42px,14vw,70px);max-width:100%;width:auto;display:block;}
+  .mw-nav{display:flex;align-items:center;justify-content:center;gap:clamp(10px,4vw,24px);font:650 clamp(12px,3.3vw,16px)/1.2 var(--mw-heading);letter-spacing:.045em;text-transform:uppercase;flex-shrink:0;color:#fff;}
+  .mw-nav a{min-height:44px;display:inline-flex;align-items:center;white-space:nowrap;color:inherit;}
+  .mw-nav a:hover,.mw-nav a[aria-current="page"]{text-decoration:underline;text-underline-offset:5px;}
+  @media(max-width:359px){.mw-nav-row{gap:8px;padding-inline:12px;}.mw-nav-logo{height:40px;}.mw-nav{gap:10px;font-size:12px;}}
+  .mw-home{min-height:calc(100vh - var(--mw-header-height));min-height:calc(100dvh - var(--mw-header-height));}
+  .mw-home-inner{min-height:inherit;gap:1rem;}
   .no-scrollbar::-webkit-scrollbar{display:none;}
   .no-scrollbar{-ms-overflow-style:none;scrollbar-width:none;}
-
-  /* Fókuszgyűrű eltüntetése kattintás után */
-  *:focus { outline: none !important; box-shadow: none !important; }
-  button:focus, a:focus { outline: none !important; box-shadow: none !important; }
-
-  /* Bootstrap-szerű bezáró gomb (btn-close) – saját CSS, külső lib nélkül */
-  .btn-close{ box-sizing: content-box; width:1em; height:1em; padding:.25em; border:0; border-radius:.5rem; background: transparent; opacity:.7;}
-  .btn-close:hover{ opacity:1; background: rgba(255,255,255,.9); }
-  .btn-close::before{ content:"×"; display:block; line-height:1; font-size:1.5rem; color:#111; }
-
-  /* Kerek navigációs gombok a lightboxhoz – ugyanaz a vizuális család */
-  .btn-circle{ width:2.25rem; height:2.25rem; border-radius:9999px; border:1px solid rgba(0,0,0,.08); background: rgba(255,255,255,.95); display:flex; align-items:center; justify-content:center; font-size:1.25rem; }
-  .btn-circle:hover{ background: #fff; }
-
+  :focus-visible{outline:2px solid #536e88;outline-offset:3px;}
+  .mw-lightbox{position:fixed;inset:0;box-sizing:border-box;margin:0;width:100%;height:100%;height:100dvh;max-width:none;max-height:none;padding:0;border:0;background:rgba(0,0,0,.92);color:white;overflow:hidden;}
+  .mw-lightbox[open]{display:grid;place-items:center;}
+  .mw-lightbox::backdrop{background:#000;}
+  .mw-lightbox-image{display:block;width:auto;height:auto;max-width:calc(100% - 32px);max-height:calc(100% - 152px);object-fit:contain;user-select:none;border-radius:8px;}
+  .mw-lightbox-control{position:absolute;z-index:2;display:grid;place-items:center;width:48px;height:48px;border:1px solid rgba(255,255,255,.35);border-radius:50%;background:#fff;color:#161616;cursor:pointer;font:32px/1 Arial,sans-serif;box-shadow:0 2px 12px rgba(0,0,0,.3);touch-action:manipulation;}
+  .mw-lightbox-control:hover{background:#e1ded2;}
+  .mw-lightbox-close{top:calc(12px + env(safe-area-inset-top,0px));right:calc(12px + env(safe-area-inset-right,0px));}
+  .mw-lightbox-prev{top:50%;left:calc(8px + env(safe-area-inset-left,0px));transform:translateY(-50%);}
+  .mw-lightbox-next{top:50%;right:calc(8px + env(safe-area-inset-right,0px));transform:translateY(-50%);}
+  .mw-lightbox-count{position:absolute;bottom:calc(16px + env(safe-area-inset-bottom,0px));left:50%;transform:translateX(-50%);font-size:14px;color:#fff;pointer-events:none;}
+  @media(min-width:768px){.mw-lightbox-image{max-width:calc(100% - 144px);}}
+  @media(max-width:767px){.mw-lightbox-prev,.mw-lightbox-next{top:auto;bottom:calc(10px + env(safe-area-inset-bottom,0px));transform:none;}.mw-lightbox-prev{left:calc(16px + env(safe-area-inset-left,0px));}.mw-lightbox-next{right:calc(16px + env(safe-area-inset-right,0px));}.mw-lightbox-count{bottom:calc(26px + env(safe-area-inset-bottom,0px));}}
+  @media(max-height:400px){.mw-lightbox-image{max-height:calc(100% - 104px);}}
+  @media(max-width:639px){.mw-price-table th,.mw-price-table td{padding:10px 8px;font-size:13px;overflow-wrap:anywhere;}.mw-price-table .price-chunk{white-space:normal;}}
+  
   /* Árszöveg kontroll – csak a 7. karakter után törhet */
   .price-chunk{ white-space: nowrap; }
 
@@ -300,7 +271,6 @@ export default function MrWhiteSite() {
 
     return () => {
       try { document.head.removeChild(style); } catch {}
-      try { document.head.removeChild(link); } catch {}
     };
   }, []);
 
@@ -321,29 +291,24 @@ export default function MrWhiteSite() {
 
     return (
       <header
-        className="sticky top-0 z-50 border-b"
+        className="mw-header sticky top-0 z-50 border-b"
         style={{
-          backgroundColor: "#E1DED2",
           backgroundImage: `url("${bgImage}")`,
-          backgroundRepeat: "no-repeat",
-          backgroundPosition: "right bottom",
-          backgroundSize: "auto 100%",
-          minHeight: "120px",
         }}
       >
-        <div className="mx-auto max-w-6xl px-4 py-4 md:py-5 flex items-center justify-between">
+        <div className="mw-nav-row mx-auto max-w-6xl px-4">
           <a href="#home" className="inline-flex items-center gap-2" aria-label="Mr White — Kezdőlap">
             <img
               src={BASE_URL + "aa.svg"}
               alt="Mr White logó"
-              className="h-[3.75rem] md:h-[4.375rem] w-auto block"
+              className="mw-nav-logo"
               loading="eager"
               decoding="async"
             />
           </a>
-          <nav className="flex items-center gap-4 text-sm font-[Aboreto] uppercase tracking-wide">
-            <a href="#gallery" className="text-white hover:opacity-80">Galéria</a>
-            <a href="#pricing" className="text-white hover:opacity-80">Árlista</a>
+          <nav className="mw-nav" aria-label="Fő navigáció">
+            <a href="#gallery" aria-current={route === "#gallery" ? "page" : undefined}>Galéria</a>
+            <a href="#pricing" aria-current={route === "#pricing" ? "page" : undefined}>Árlista</a>
           </nav>
         </div>
       </header>
@@ -383,9 +348,9 @@ export default function MrWhiteSite() {
 
 function HomeHero() {
   return (
-    <section id="home" className="relative h-[calc(100vh-120px)] overflow-auto md:overflow-hidden">
-      <div className="relative mx-auto max-w-6xl px-4 py-6 md:py-10 flex flex-col h-full justify-between">
-        <h1 className="text-4xl md:text-6xl font-extrabold tracking-tight leading-tight">
+    <section id="home" className="mw-home relative">
+      <div className="mw-home-inner relative mx-auto max-w-6xl px-4 py-6 md:py-10 flex flex-col justify-between">
+        <h1 className="mw-hero-title">
           Mr. White renoválás
         </h1>
 
@@ -520,7 +485,7 @@ function PricingPage() {
         <p className="mt-2 text-zinc-600">A munkák költsége több tényezőtől függ, ezért pontos árajánlatot csak előzetes helyszíni felmérés alapján tudunk nyújtani.</p>
 
         <div className="mt-8 overflow-hidden rounded-2xl border bg-white">
-          <table className="w-full text-left">
+          <table className="mw-price-table w-full text-left">
             <thead className="bg-zinc-50 text-zinc-600 text-sm">
               <tr>
                 <th className="p-4">Munka</th>
@@ -729,7 +694,7 @@ function ServicePage({ route }: { route: string }) {
         </header>
 
         <div className="overflow-hidden rounded-2xl border bg-white">
-          <table className="w-full text-left">
+          <table className="mw-price-table w-full text-left">
             <thead className="bg-zinc-50 text-zinc-600 text-sm">
               <tr>
                 <th className="p-4">Munka</th>
